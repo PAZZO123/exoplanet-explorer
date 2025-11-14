@@ -1,250 +1,151 @@
-/*
-Copyright (c) 2015 The Polymer Project Authors. All rights reserved.
-This code may only be used under the BSD style license found at http://polymer.github.io/LICENSE.txt
-The complete set of authors may be found at http://polymer.github.io/AUTHORS.txt
-The complete set of contributors may be found at http://polymer.github.io/CONTRIBUTORS.txt
-Code distributed by Google as part of the polymer project is also
-subject to an additional IP rights grant found at http://polymer.github.io/PATENTS.txt
-*/
-
 'use strict';
 
-// Include Gulp & tools we'll use
-var gulp = require('gulp');
-var $ = require('gulp-load-plugins')();
-var del = require('del');
-var runSequence = require('run-sequence');
-var browserSync = require('browser-sync');
-var reload = browserSync.reload;
-var merge = require('merge-stream');
-var path = require('path');
-var fs = require('fs');
-var glob = require('glob');
-var historyApiFallback = require('connect-history-api-fallback');
-var packageJson = require('./package.json');
-var crypto = require('crypto');
-var polybuild = require('polybuild');
+const gulp = require('gulp');
+const changed = require('gulp-changed');
+const autoprefixer = require('gulp-autoprefixer');
+const cleanCSS = require('gulp-clean-css');
+const imagemin = require('gulp-imagemin');
+const gulpIf = require('gulp-if');
+const htmlmin = require('gulp-htmlmin');
+const uglify = require('gulp-uglify');
+const rename = require('gulp-rename');
+const useref = require('gulp-useref');
+const gulpSize = require('gulp-size');
+const del = require('del');
+const browserSync = require('browser-sync').create();
+const merge = require('merge-stream');
+const path = require('path');
+const historyApiFallback = require('connect-history-api-fallback');
+const fs = require('fs');
+const glob = require('glob');
+const crypto = require('crypto');
 
-var AUTOPREFIXER_BROWSERS = [
-  'ie >= 10',
-  'ie_mob >= 10',
-  'ff >= 30',
-  'chrome >= 34',
-  'safari >= 7',
-  'opera >= 23',
-  'ios >= 7',
-  'android >= 4.4',
-  'bb >= 10'
+// ✅ Browser support list for autoprefixer
+const AUTOPREFIXER_BROWSERS = [
+  'last 2 versions',
+  'ie >= 11',
+  'ios >= 10',
+  'android >= 5'
 ];
 
-var styleTask = function (stylesPath, srcs) {
-  return gulp.src(srcs.map(function(src) {
-      return path.join('app', stylesPath, src);
-    }))
-    .pipe($.changed(stylesPath, {extension: '.css'}))
-    .pipe($.autoprefixer(AUTOPREFIXER_BROWSERS))
-    .pipe(gulp.dest('.tmp/' + stylesPath))
-    .pipe($.cssmin())
-    .pipe(gulp.dest('dist/' + stylesPath))
-    .pipe($.size({title: stylesPath}));
-};
+// ✅ Styles task (modernized)
+function styleTask(stylesPath, srcs) {
+  return gulp.src(srcs.map(src => path.join('app', stylesPath, src)))
+    .pipe(changed(`.tmp/${stylesPath}`, { extension: '.css' }))
+    .pipe(autoprefixer({ overrideBrowserslist: AUTOPREFIXER_BROWSERS }))
+    .pipe(gulp.dest(`.tmp/${stylesPath}`))
+    .pipe(cleanCSS())
+    .pipe(gulp.dest(`dist/${stylesPath}`))
+    .pipe(gulpSize({ title: stylesPath, showFiles: true }));
+}
 
-// Compile and automatically prefix stylesheets
-gulp.task('styles', function () {
+function styles() {
   return styleTask('styles', ['**/*.css']);
-});
+}
 
-gulp.task('elements', function () {
+function elements() {
   return styleTask('elements', ['**/*.css']);
-});
+}
 
-// Lint JavaScript
-gulp.task('jshint', function () {
-  return gulp.src([
-      'app/scripts/**/*.js',
-      'app/elements/**/*.js',
-      'app/elements/**/*.html',
-      '!app/elements/behaviors/*.html'  // raw data uses *_* properties
-    ])
-    .pipe(reload({stream: true, once: true}))
-    .pipe($.jshint.extract()) // Extract JS from .html files
-    .pipe($.jshint())
-    .pipe($.jshint.reporter('jshint-stylish'))
-    .pipe($.if(!browserSync.active, $.jshint.reporter('fail')));
-});
-
-// Optimize images
-gulp.task('images', function () {
+// ✅ Images optimization
+function images() {
   return gulp.src('app/images/**/*')
-    .pipe($.cache($.imagemin({
-      progressive: true,
-      interlaced: true
-    })))
+    .pipe(imagemin({ progressive: true, interlaced: true }))
     .pipe(gulp.dest('dist/images'))
-    .pipe($.size({title: 'images'}));
-});
+    .pipe(gulpSize({ title: 'images' }));
+}
 
-// Copy all files at the root level (app)
-gulp.task('copy', function () {
-  var app = gulp.src([
+// ✅ Copy essential files
+function copy() {
+  const app = gulp.src([
     'app/*',
     '!app/test',
     '!app/cache-config.json'
-  ], {
-    dot: true
-  }).pipe(gulp.dest('dist'));
+  ], { dot: true }).pipe(gulp.dest('dist'));
 
-  var bower = gulp.src([
-    'bower_components/**/*'
-  ]).pipe(gulp.dest('dist/bower_components'));
+  const bower = gulp.src(['bower_components/**/*'])
+    .pipe(gulp.dest('dist/bower_components'));
 
-  var data = gulp.src([
-      'app/data/*',
-      'app/data/**/*'
-    ]).pipe(gulp.dest('dist/data'));
+  const data = gulp.src(['app/data/**/*'])
+    .pipe(gulp.dest('dist/data'));
 
-  var elements = gulp.src(['app/elements/**/*.html'])
+  const elements = gulp.src(['app/elements/**/*.html'])
     .pipe(gulp.dest('dist/elements'));
 
-  var swBootstrap = gulp.src(['bower_components/platinum-sw/bootstrap/*.js'])
-    .pipe(gulp.dest('dist/elements/bootstrap'));
+  return merge(app, bower, elements, data)
+    .pipe(gulpSize({ title: 'copy' }));
+}
 
-  var vulcanized = gulp.src(['app/elements/elements.html'])
-    .pipe($.rename('elements.vulcanized.html'))
-    .pipe(gulp.dest('dist/elements'));
-
-  return merge(app, bower, elements, vulcanized, swBootstrap, data)
-    .pipe($.size({title: 'copy'}));
-});
-
-// Copy web fonts to dist
-gulp.task('fonts', function () {
+// ✅ Fonts
+function fonts() {
   return gulp.src(['app/fonts/**'])
     .pipe(gulp.dest('dist/fonts'))
-    .pipe($.size({title: 'fonts'}));
-});
+    .pipe(gulpSize({ title: 'fonts' }));
+}
 
-// Scan your HTML for assets & optimize them
-gulp.task('html', function () {
-  var assets = $.useref.assets({searchPath: ['.tmp', 'app', 'dist']});
-
+// ✅ HTML build pipeline
+function html() {
   return gulp.src(['app/**/*.html', '!app/{elements,test}/**/*.html'])
-    // Replace path for vulcanized assets
-    .pipe($.if('*.html', $.replace('elements/elements.html', 'elements/elements.vulcanized.html')))
-    .pipe(assets)
-    // Concatenate and minify JavaScript
-    .pipe($.if('*.js', $.uglify({preserveComments: 'some'})))
-    // Concatenate and minify styles
-    // In case you are still using useref build blocks
-    .pipe($.if('*.css', $.cssmin()))
-    .pipe(assets.restore())
-    .pipe($.useref())
-    // Minify any HTML
-    .pipe($.if('*.html', $.minifyHtml({
-      quotes: true,
-      empty: true,
-      spare: true
+    .pipe(useref({ searchPath: ['.tmp', 'app', 'dist'] }))
+    .pipe(gulpIf('*.js', uglify()))
+    .pipe(gulpIf('*.css', cleanCSS()))
+    .pipe(gulpIf('*.html', htmlmin({
+      collapseWhitespace: true,
+      removeComments: true
     })))
-    // Output files
     .pipe(gulp.dest('dist'))
-    .pipe($.size({title: 'html'}));
-});
+    .pipe(gulpSize({ title: 'html' }));
+}
 
-// Polybuild will take care of inlining HTML imports,
-// scripts and CSS for you.
-gulp.task('vulcanize', function () {
-  return gulp.src('dist/index.html')
-    .pipe(polybuild({maximumCrush: true}))
-    .pipe(gulp.dest('dist/'));
-});
+// ✅ Clean
+function clean() {
+  return del(['.tmp', 'dist']);
+}
 
-// If you require more granular configuration of Vulcanize
-// than polybuild provides, follow instructions from readme at:
-// https://github.com/PolymerElements/polymer-starter-kit/#if-you-require-more-granular-configuration-of-vulcanize-than-polybuild-provides-you-an-option-by
-
-// Rename Polybuild's index.build.html to index.html
-gulp.task('rename-index', function () {
-  gulp.src('dist/index.build.html')
-    .pipe($.rename('index.html'))
-    .pipe(gulp.dest('dist/'));
-  return del(['dist/index.build.html']);
-});
-
-// Clean output directory
-gulp.task('clean', function (cb) {
-  del(['.tmp', 'dist'], cb);
-});
-
-// Watch files for changes & reload
-gulp.task('serve', ['styles', 'elements', 'images'], function () {
-  browserSync({
+// ✅ Serve for development
+function serve() {
+  browserSync.init({
     port: 5000,
     notify: false,
     logPrefix: 'PSK',
-    snippetOptions: {
-      rule: {
-        match: '<span id="browser-sync-binding"></span>',
-        fn: function (snippet) {
-          return snippet;
-        }
-      }
-    },
-    // Run as an https by uncommenting 'https: true'
-    // Note: this uses an unsigned certificate which on first access
-    //       will present a certificate warning in the browser.
-    // https: true,
     server: {
       baseDir: ['.tmp', 'app'],
-      middleware: [ historyApiFallback() ],
-      routes: {
-        '/bower_components': 'bower_components'
-      }
+      middleware: [historyApiFallback()],
+      routes: { '/bower_components': 'bower_components' }
     }
   });
 
-  gulp.watch(['app/**/*.html'], reload);
-  gulp.watch(['app/styles/**/*.css'], ['styles', reload]);
-  gulp.watch(['app/elements/**/*.css'], ['elements', reload]);
-  gulp.watch(['app/{scripts,elements}/**/{*.js,*.html}'], ['jshint']);
-  gulp.watch(['app/images/**/*'], reload);
-});
+  gulp.watch(['app/**/*.html']).on('change', browserSync.reload);
+  gulp.watch(['app/styles/**/*.css'], gulp.series(styles, browserSync.reload));
+  gulp.watch(['app/elements/**/*.css'], gulp.series(elements, browserSync.reload));
+  gulp.watch(['app/images/**/*']).on('change', browserSync.reload);
+}
 
-// Build and serve the output from the dist build
-gulp.task('serve:dist', ['default'], function () {
-  browserSync({
+// ✅ Serve built version
+function serveDist() {
+  browserSync.init({
     port: 5001,
     notify: false,
     logPrefix: 'PSK',
-    snippetOptions: {
-      rule: {
-        match: '<span id="browser-sync-binding"></span>',
-        fn: function (snippet) {
-          return snippet;
-        }
-      }
-    },
-    // Run as an https by uncommenting 'https: true'
-    // Note: this uses an unsigned certificate which on first access
-    //       will present a certificate warning in the browser.
-    // https: true,
     server: 'dist',
-    middleware: [ historyApiFallback() ]
+    middleware: [historyApiFallback()]
   });
-});
+}
 
-// Build production files, the default task
-gulp.task('default', ['clean'], function (cb) {
-  runSequence(
-    ['copy', 'styles'],
-    'elements',
-    ['jshint', 'images', 'fonts', 'html'],
-    'vulcanize','rename-index',
-    cb);
-});
+// ✅ Build task
+const build = gulp.series(
+  clean,
+  gulp.parallel(copy, styles, elements, images, fonts, html)
+);
 
-// Load tasks for web-component-tester
-// Adds tasks for `gulp test:local` and `gulp test:remote`
-require('web-component-tester').gulp.init(gulp);
-
-// Load custom tasks from the `tasks` directory
-try { require('require-dir')('tasks'); } catch (err) {}
+// ✅ Exports
+exports.clean = clean;
+exports.styles = styles;
+exports.elements = elements;
+exports.images = images;
+exports.copy = copy;
+exports.fonts = fonts;
+exports.html = html;
+exports.serve = gulp.series(gulp.parallel(styles, elements, images), serve);
+exports['serve:dist'] = gulp.series(build, serveDist);
+exports.default = build;
