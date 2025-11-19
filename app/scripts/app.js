@@ -63,9 +63,15 @@ Hint: you'll probably still need to use .map.
     .then(function(response) {
 
       addSearchHeader(response.query);
+     // Convert each URL into a promise
+    const planetPromises = response.results.map(function(url) {
+      return getJSON(url);
+    });
 
-      response.results.map(function(url) {
-        getJSON(url).then(createPlanetThumb);
+    // Wait for all promises
+    Promise.all(planetPromises)
+      .then(function(planets) {
+        planets.forEach(createPlanetThumb);
       });
     });
   });
