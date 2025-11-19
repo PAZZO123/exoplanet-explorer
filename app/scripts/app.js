@@ -64,6 +64,16 @@ Instructions:
 
     Your code goes here!
      */
-    // getJSON('../data/earth-like-results.json')
+    getJSON('../data/earth-like-results.json').then( function(response){
+   addSearchHeader(response.query);
+   return getJSON(response.results[3])
+    }).catch(function(){
+      throw Error("Fetch Error Happened 😒😒😒")
+    }).then(createPlanetThumb).catch(function(e){
+      addSearchHeader("Something went wrong my Dear Friend😒😒!")
+      console.log(e)
+    })
+
+
   });
 })(document);
