@@ -86,6 +86,7 @@ proper order even if all the requests haven't finished.
       });
 
       arrayOfExecutingPromises.forEach(function (request) {
+        //loop
         // Loop through the pending requests that were returned by .map (and are in order) and
         // turn them into a sequence.
         // request is a getJSON() that's currently executing.
